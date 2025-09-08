@@ -10,7 +10,12 @@ import { patch } from "@web/core/utils/patch";
 patch(NavBar.prototype, {
     // To modify the Navbar properties and functions.
     setup() {
+        // console.log('🎨 JAZZY THEME: NavBar patch setup started');
         super.setup()
+        
+        // Add global click monitoring
+        this.addGlobalClickMonitoring();
+        
         this._search_def = this.createDeferred();
         this.search_container = useRef("search-container");
         this.search_input = useRef("search-input");
@@ -27,16 +32,52 @@ patch(NavBar.prototype, {
             this.setClass()
         })
     },
+    
+    addGlobalClickMonitoring() {
+        // Monitor clicks that might be getting intercepted
+        document.addEventListener('click', (event) => {
+            const target = event.target;
+            const text = target.textContent?.trim();
+            
+            // Log website menu clicks specifically
+            if (text?.includes('Menu Editor') || 
+                text?.includes('Properties') || 
+                text?.includes('Optimize SEO') || 
+                text?.includes('HTML') || 
+                text?.includes('CSS')) {
+                // console.log('🌐 WEBSITE MENU CLICK:', {
+                //     text: text,
+                //     target: target,
+                //     hasDataAction: target.hasAttribute('data-action'),
+                //     dataAction: target.getAttribute('data-action'),
+                //     hasHref: target.hasAttribute('href'),
+                //     href: target.getAttribute('href'),
+                //     parentDropdown: target.closest('.dropdown-menu')
+                // });
+            }
+            
+            // Check if this click might trigger our theme handlers
+            if (target.closest('.o_navbar') || target.closest('.dropdown-menu')) {
+                // console.log('🎨 NAVBAR AREA CLICK:', {
+                //     text: text,
+                //     inNavbar: !!target.closest('.o_navbar'),
+                //     inDropdown: !!target.closest('.dropdown-menu')
+                // });
+            }
+        }, true); // Use capture phase to see if we're intercepting
+    },
+    
     createDeferred() {
-    let deferred = {};
+        let deferred = {};
 
-    deferred.promise = new Promise((resolve, reject) => {
-        deferred.resolve = resolve;
-        deferred.reject = reject;
-    });
+        deferred.promise = new Promise((resolve, reject) => {
+            deferred.resolve = resolve;
+            deferred.reject = reject;
+        });
 
-    return deferred;
-},
+        return deferred;
+    },
+    
     async fetch_data() {
         // To fetch colors from database.
         this.orm = useService("orm")
@@ -68,6 +109,7 @@ patch(NavBar.prototype, {
             document.documentElement.style.setProperty("--kanban-bg-color", result.kanban_bg_color)
         }
     },
+    
     setClass() {
         // Set variable for html elements.
         this.$search_container = this.search_container;
@@ -75,12 +117,14 @@ patch(NavBar.prototype, {
         this.$search_results = this.search_result;
         this.$app_menu = this.app_menu;
     },
+    
     _searchMenusSchedule() {
         this.$search_results.el.classList.remove("o_hidden");
         this.$app_menu.el.classList.add("o_hidden");
         this._search_def = this.createDeferred();
         this._searchMenus();
     },
+    
     _searchMenus() {
         // App menu search function
         var query = this.state.searchQuery;
@@ -113,10 +157,73 @@ patch(NavBar.prototype, {
         });
         this.state.menus = results
     },
+    
     get menus() {
         return this.state.menus
     },
+    
+    isWebsiteSpecificAction(app) {
+        if (!app) return false;
+        
+        // Check for website-related actions that should not trigger app navigation
+        const websiteActions = [
+            'website.action_website_pages_list',
+            'website.action_website_menu',
+            'website.action_website_configuration',
+            'website_seo_redirection.action_redirect_list',
+            'website.action_website_form',
+            'website.action_website_snippet_filters',
+            // Add more website actions as needed
+        ];
+        
+        const isWebsiteAction = websiteActions.includes(app.actionID) ||
+                               app.name?.includes('Website') ||
+                               app.name?.includes('Menu Editor') ||
+                               app.name?.includes('Properties') ||
+                               app.name?.includes('SEO') ||
+                               app.name?.includes('HTML') ||
+                               app.name?.includes('CSS') ||
+                               app.xmlid?.includes('website');
+        
+        // console.log('🔍 Website action check:', {
+        //     app: app,
+        //     isWebsiteAction: isWebsiteAction
+        // });
+        
+        return isWebsiteAction;
+    },
+    
+    isWebsiteFrontend() {
+        const hasWrapwrap = document.querySelector('#wrapwrap') !== null;
+        const hasWebsitePreview = document.querySelector('.o_website_preview') !== null;
+        const hasFrontendClass = document.querySelector('body').classList.contains('o_frontend');
+        const pathCheck = window.location.pathname.startsWith('/') && 
+                         !window.location.pathname.startsWith('/web');
+        
+        const result = hasWrapwrap || hasWebsitePreview || hasFrontendClass || pathCheck;
+        
+        // console.log('🔍 Frontend check:', {
+        //     hasWrapwrap,
+        //     hasWebsitePreview, 
+        //     hasFrontendClass,
+        //     pathCheck,
+        //     currentPath: window.location.pathname,
+        //     result
+        // });
+        
+        return result;
+    },
+    
     handleClick(menu) {
+        // console.log('🎨 handleClick called with:', menu);
+        // console.log('🌐 Is website frontend?', this.isWebsiteFrontend());
+        
+        // Don't handle website-specific menu items
+        if (this.isWebsiteSpecificAction(menu)) {
+            // console.log('🚫 Skipping theme handling for website menu item');
+            return;
+        }
+
         this.app_components.el.nextSibling.style.display = "block";
         this.app_components.el.style.display = "none";
 
@@ -146,17 +253,26 @@ patch(NavBar.prototype, {
         }
 
         if (menu) {
+            // console.log('🚀 About to select menu:', menu);
             this.menuService.selectMenu(menu)
                 .then(() => {
-                    // Trigger page refresh after the menu is loaded
-                    location.reload();
+                    // console.log('✅ Menu selection completed');
+                    if (!this.isWebsiteFrontend()) {
+                        // console.log('🔄 Reloading page (backend mode)');
+                        location.reload();
+                    } else {
+                        // console.log('🚫 Skipping reload (frontend mode)');
+                    }
                 })
                 .catch(err => {
-                    console.error('Menu navigation failed:', err);
+                    console.error('❌ Menu navigation failed:', err);
                 });
         }
     },
+    
     OnClickMainMenu() {
+        // console.log('🎨 OnClickMainMenu called');
+        
         // To show search screen
         if (this.app_components.el.style.display === "" || this.app_components.el.style.display === "none" ) {
             let children = this.app_components.el.parentElement.children;
@@ -208,7 +324,18 @@ patch(NavBar.prototype, {
             }
         }
     },
+    
     onNavBarDropdownItemSelection(app) {
+        // console.log('🎨 onNavBarDropdownItemSelection called with:', app);
+        
+        // Check if this is a website-specific action that shouldn't trigger navigation
+        if (this.isWebsiteSpecificAction(app)) {
+            // console.log('🚫 Skipping theme navigation for website action');
+            // Call the parent method to let default website handling take over
+            super.onNavBarDropdownItemSelection(app);
+            return;
+        }
+        
         // To go to app menu
         this.app_components.el.style.display = "none";
         this.app_components.el.nextSibling.style.display = "block"
@@ -234,9 +361,9 @@ patch(NavBar.prototype, {
             }
         if (app) {
             this.menuService.selectMenu(app);
-
         }
     },
+    
     refreshNavBar() {
         // Find the navbar element
         let children = this.app_components.el.parentElement.children;
